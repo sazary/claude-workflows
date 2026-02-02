@@ -1,0 +1,16 @@
+# Claude Code Project Notes
+
+## GitHub Actions Workflow Instructions
+
+**IMPORTANT for Claude running in GitHub Actions:** When completing work on issues or PRs, you MUST
+always create a pull request using `gh pr create`. Do NOT just provide a link for the user to create
+the PR manually. After committing and pushing your changes, always run:
+
+```bash
+gh pr create --title "your title" --body "your description" --head your-branch --base main
+```
+
+If a PR already exists for your branch, that's fine - the command will tell you. But always attempt
+to create the PR rather than providing a manual link.
+
+<!-- Add your project-specific instructions below -->

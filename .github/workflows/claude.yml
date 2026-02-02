@@ -1,0 +1,132 @@
+name: Claude Code
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: "Claude model to use"
+        type: string
+        required: false
+        default: ""
+      trigger_phrase:
+        description: "Phrase that triggers Claude"
+        type: string
+        required: false
+        default: "@claude"
+      allowed_bots:
+        description: "Comma-separated list of allowed bot usernames"
+        type: string
+        required: false
+        default: ""
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+      ANTHROPIC_BASE_URL:
+        required: false
+      CLAUDE_API_KEY_HELPER:
+        required: false
+
+jobs:
+  claude:
+    if: |
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, inputs.trigger_phrase || '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, inputs.trigger_phrase || '@claude')) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, inputs.trigger_phrase || '@claude')) ||
+      (github.event_name == 'issues' && (contains(github.event.issue.body, inputs.trigger_phrase || '@claude') || contains(github.event.issue.title, inputs.trigger_phrase || '@claude')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Determine settings
+        id: settings
+        run: |
+          # Build settings JSON conditionally
+          if [ -n "${{ secrets.CLAUDE_API_KEY_HELPER }}" ]; then
+            echo 'json={"apiKeyHelper": "echo '\''${{ secrets.CLAUDE_API_KEY_HELPER }}'\''"}' >> $GITHUB_OUTPUT
+          else
+            echo 'json={}' >> $GITHUB_OUTPUT
+          fi
+
+          # Determine model (input > env var > default)
+          MODEL="${{ inputs.model }}"
+          if [ -z "$MODEL" ]; then
+            MODEL="${{ vars.CLAUDE_MODEL }}"
+          fi
+          if [ -z "$MODEL" ]; then
+            MODEL="claude-sonnet-4-20250514"
+          fi
+          echo "model=$MODEL" >> $GITHUB_OUTPUT
+
+      - name: Run Claude Code
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        env:
+          ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: ${{ steps.settings.outputs.json }}
+          allowed_bots: ${{ inputs.allowed_bots }}
+          additional_permissions: |
+            actions: read
+          claude_args: |
+            --model ${{ steps.settings.outputs.model }}
+            --allowedTools "Edit,MultiEdit,Glob,Grep,LS,Read,Write,Bash(git:*),Bash(gh:*)"
+
+      - name: Create PR if needed
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Get the branch that was created (if any)
+          BRANCH=$(git branch -r --contains HEAD 2>/dev/null | grep -v 'origin/main' | grep -v 'origin/master' | grep 'origin/claude/' | head -1 | sed 's/.*origin\///')
+
+          if [ -z "$BRANCH" ]; then
+            echo "No claude branch found, skipping PR creation"
+            exit 0
+          fi
+
+          echo "Found branch: $BRANCH"
+
+          # Check if PR already exists for this branch
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' 2>/dev/null || echo "")
+
+          if [ -n "$EXISTING_PR" ] && [ "$EXISTING_PR" != "null" ]; then
+            echo "PR #$EXISTING_PR already exists for branch $BRANCH"
+            exit 0
+          fi
+
+          # Get issue number from branch name (e.g., claude/issue-7-20260202-1459)
+          ISSUE_NUM=$(echo "$BRANCH" | grep -oE 'issue-[0-9]+' | grep -oE '[0-9]+' || echo "")
+
+          # Create PR
+          echo "Creating PR for branch $BRANCH..."
+          if [ -n "$ISSUE_NUM" ]; then
+            gh pr create \
+              --head "$BRANCH" \
+              --base main \
+              --title "$(git log -1 --format=%s origin/$BRANCH)" \
+              --body "Automated PR created by Claude.
+
+          Closes #$ISSUE_NUM
+
+          Generated with [Claude Code](https://claude.ai/code)"
+          else
+            gh pr create \
+              --head "$BRANCH" \
+              --base main \
+              --title "$(git log -1 --format=%s origin/$BRANCH)" \
+              --body "Automated PR created by Claude.
+
+          Generated with [Claude Code](https://claude.ai/code)"
+          fi
+
+          echo "PR created successfully!"
