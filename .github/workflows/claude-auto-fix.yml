@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ""
+      max_retries:
+        description: "Maximum number of auto-fix attempts"
+        type: number
+        required: false
+        default: 2
     secrets:
       ANTHROPIC_API_KEY:
         required: true
@@ -36,6 +41,7 @@ jobs:
         id: pr-info
         env:
           GH_TOKEN: ${{ github.token }}
+          MAX_RETRIES: ${{ inputs.max_retries || 2 }}
         run: |
           # Get PR number from the workflow run
           PR_NUMBER=$(gh api "/repos/${{ github.repository }}/commits/${{ github.event.workflow_run.head_sha }}/pulls" --jq '.[0].number')
@@ -45,17 +51,30 @@ jobs:
             exit 0
           fi
 
-          # Check if the last commit was from Claude to prevent loops
-          LAST_AUTHOR=$(gh api "/repos/${{ github.repository }}/commits/${{ github.event.workflow_run.head_sha }}" --jq '.author.login')
-          if [ "$LAST_AUTHOR" == "claude[bot]" ]; then
-            echo "Last commit was from Claude, skipping to prevent loop"
+          # Count consecutive recent commits from Claude (auto-fix attempts)
+          # This prevents infinite loops while allowing retries
+          BRANCH="${{ github.event.workflow_run.head_branch }}"
+          CLAUDE_COMMITS=$(gh api "/repos/${{ github.repository }}/commits?sha=$BRANCH&per_page=10" \
+            --jq '[.[] | select(.author.login == "claude[bot]" and (.commit.message | startswith("fix:")))] | length')
+
+          echo "Found $CLAUDE_COMMITS consecutive fix commits from Claude (max: $MAX_RETRIES)"
+
+          if [ "$CLAUDE_COMMITS" -ge "$MAX_RETRIES" ]; then
+            echo "Claude has already attempted $CLAUDE_COMMITS fixes, skipping to prevent loop"
             echo "skip=true" >> $GITHUB_OUTPUT
+
+            # Comment on PR to notify user
+            gh pr comment "$PR_NUMBER" --body "⚠️ **Auto-fix limit reached**
+
+Claude has attempted to fix CI failures $CLAUDE_COMMITS times without success. Manual intervention may be required.
+
+[View latest CI run](${{ github.event.workflow_run.html_url }})"
             exit 0
           fi
 
           echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
           echo "skip=false" >> $GITHUB_OUTPUT
-          echo "Processing failed workflow for PR #$PR_NUMBER"
+          echo "Processing failed workflow for PR #$PR_NUMBER (attempt $((CLAUDE_COMMITS + 1))/$MAX_RETRIES)"
 
       - name: Checkout PR branch
         if: steps.pr-info.outputs.skip != 'true'
@@ -94,6 +113,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: ${{ steps.settings.outputs.json }}
+          allowed_bots: "claude[bot]"
           additional_permissions: |
             actions: read
           claude_args: |
