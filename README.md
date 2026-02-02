@@ -2,6 +2,8 @@
 
 Reusable GitHub Actions workflows for Claude Code integration.
 
+[![Release](https://img.shields.io/github/v/release/sazary/claude-workflows)](https://github.com/sazary/claude-workflows/releases)
+
 ## Features
 
 - **Claude Code** - Respond to `@claude` mentions in issues and PRs
@@ -49,7 +51,7 @@ on:
 
 jobs:
   claude:
-    uses: sazary/claude-workflows/.github/workflows/claude.yml@main
+    uses: sazary/claude-workflows/.github/workflows/claude.yml@v1
     secrets: inherit
     # Optional: customize inputs
     # with:
@@ -70,7 +72,7 @@ on:
 
 jobs:
   review:
-    uses: sazary/claude-workflows/.github/workflows/claude-code-review.yml@main
+    uses: sazary/claude-workflows/.github/workflows/claude-code-review.yml@v1
     secrets: inherit
     # Optional: customize inputs
     # with:
@@ -92,7 +94,7 @@ on:
 
 jobs:
   auto-fix:
-    uses: sazary/claude-workflows/.github/workflows/claude-auto-fix.yml@main
+    uses: sazary/claude-workflows/.github/workflows/claude-auto-fix.yml@v1
     secrets: inherit
     # Optional: customize inputs
     # with:
@@ -142,6 +144,23 @@ The workflows request appropriate permissions automatically:
 - **claude.yml**: `contents: write`, `pull-requests: write`, `issues: write`, `actions: read`
 - **claude-code-review.yml**: `contents: read`, `pull-requests: read`, `issues: read`
 - **claude-auto-fix.yml**: `contents: write`, `pull-requests: write`, `issues: write`, `actions: read`, `checks: read`
+
+## Versioning
+
+This repo follows semantic versioning. We recommend pinning to a major version:
+
+```yaml
+# Recommended: pin to major version (gets non-breaking updates)
+uses: sazary/claude-workflows/.github/workflows/claude.yml@v1
+
+# Pin to exact version (most stable)
+uses: sazary/claude-workflows/.github/workflows/claude.yml@v1.0.0
+
+# Latest (may have breaking changes)
+uses: sazary/claude-workflows/.github/workflows/claude.yml@main
+```
+
+When a new version is tagged (e.g., `v1.2.0`), the major version tag (`v1`) is automatically updated to point to it.
 
 ## License
 
